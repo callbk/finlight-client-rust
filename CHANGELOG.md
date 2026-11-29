@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 (2026-11-29)
+
+- `isContentAvailable` is optional in sources (the API omits it for keys without content access).
+
 ## 0.1.1
 
 No functional changes — validates the trusted-publishing release pipeline.

@@ -189,6 +189,8 @@ pub struct Source {
     /// Source domain, e.g. `www.reuters.com`.
     pub domain: String,
     /// Whether full article content is available for this source.
+    /// The API omits this field for keys without content access.
+    #[serde(default)]
     pub is_content_available: bool,
     /// Whether the source is queried by default (without opt-in).
     pub is_default_source: bool,

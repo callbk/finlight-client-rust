@@ -150,6 +150,27 @@ async fn get_sources() {
     assert!(!sources[0].is_default_source);
 }
 
+#[tokio::test]
+async fn get_sources_without_content_flag() {
+    // The API omits isContentAvailable for keys without content access.
+    let app = Router::new().route(
+        "/v2/sources",
+        get(async || -> Json<Value> {
+            Json(json!([
+                {"domain": "example.com", "isDefaultSource": true}
+            ]))
+        }),
+    );
+    let addr = common::serve(app).await;
+
+    let client = Client::new(test_config(&addr)).unwrap();
+    let sources = client.sources.get_sources().await.unwrap();
+    assert_eq!(sources.len(), 1);
+    assert_eq!(sources[0].domain, "example.com");
+    assert!(!sources[0].is_content_available);
+    assert!(sources[0].is_default_source);
+}
+
 fn counting_sources_app(fail_first: u32) -> (Router, Arc<AtomicU32>) {
     let attempts = Arc::new(AtomicU32::new(0));
     let state = attempts.clone();
