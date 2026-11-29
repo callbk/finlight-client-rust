@@ -523,7 +523,8 @@ impl CompanySearchParams {
 
     pub(crate) fn to_query(&self) -> Result<Vec<(&'static str, String)>> {
         let q_len = self.q.chars().count();
-        if q_len == 0 {
+        // The server trims q: empty or only whitespace is "neither q nor ids", a 400 that costs a credit.
+        if self.q.trim().is_empty() {
             return Err(Error::validation("q must not be empty", Some("q")));
         }
         if q_len > 200 {

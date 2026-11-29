@@ -911,13 +911,16 @@ async fn local_rejections(f: &Value, base_url: &str) {
             ));
         }
         _ => {
-            assert!(matches!(
-                client
-                    .companies()
-                    .search(&CompanySearchParams::new(""))
-                    .await,
-                Err(Error::Validation(_))
-            ));
+            // The server trims q: empty or only whitespace is "neither q nor ids".
+            for q in ["", " \t\n"] {
+                assert!(matches!(
+                    client
+                        .companies()
+                        .search(&CompanySearchParams::new(q))
+                        .await,
+                    Err(Error::Validation(_))
+                ));
+            }
             assert!(matches!(
                 client.companies().get_many(&[]).await,
                 Err(Error::Validation(_))
