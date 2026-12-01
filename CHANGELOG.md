@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3 (2026-12-01)
+
+Docs only: pinned install line, README fixes; no code changes.
+
 ## 0.1.2 (2026-11-29)
 
 - `isContentAvailable` is optional in sources (the API omits it for keys without content access).

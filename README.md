@@ -4,6 +4,8 @@
 [![docs.rs](https://img.shields.io/docsrs/finlight-client)](https://docs.rs/finlight-client)
 [![CI](https://github.com/callbk/finlight-client-rust/actions/workflows/test.yml/badge.svg)](https://github.com/callbk/finlight-client-rust/actions/workflows/test.yml)
 
+> **0.1.x speaks finlight API v2.** The current release, 0.2 and newer, speaks API v3 only. See the [current README](https://github.com/callbk/finlight-client-rust#readme) and [Migrating from 0.1](https://github.com/callbk/finlight-client-rust#migrating-from-01). To stay on API v2, pin `finlight-client = "0.1"`.
+
 The official Rust client for the [finlight.me](https://finlight.me) API — financial news with sentiment analysis, entity recognition, and real-time streaming.
 
 📚 **Full API documentation: [docs.finlight.me](https://docs.finlight.me)**
@@ -21,7 +23,8 @@ Requires Rust 1.85+.
 ## Installation
 
 ```bash
-cargo add finlight-client tokio futures-util
+cargo add finlight-client@0.1 tokio --features tokio/full
+cargo add futures-util
 ```
 
 ## Quick Start
@@ -126,6 +129,7 @@ while let Some(item) = stream.next().await {
 
 ```rust
 use finlight_client::GetRawArticlesWebSocketParams;
+use futures_util::StreamExt;
 
 let mut stream = client.raw_websocket.stream(GetRawArticlesWebSocketParams {
     sources: Some(vec!["www.reuters.com".into()]),
@@ -189,7 +193,7 @@ WebSocket option defaults: ping every `25s`, pong timeout `60s`, reconnect backo
 
 ### Logging
 
-The client logs through [`tracing`](https://docs.rs/tracing) and is silent unless you install a subscriber:
+The client logs through [`tracing`](https://docs.rs/tracing) and is silent unless you install a subscriber, for example [`tracing-subscriber`](https://docs.rs/tracing-subscriber) with its `env-filter` feature (`cargo add tracing-subscriber --features env-filter`):
 
 ```rust
 tracing_subscriber::fmt()
