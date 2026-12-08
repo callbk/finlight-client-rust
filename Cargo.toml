@@ -1,9 +1,9 @@
 [package]
 name = "finlight-client"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.85"
-description = "Breaking release: speaks finlight API v3 only (0.1.x speaks v2). Official Rust client for the finlight.me API: financial news search, lookups, real-time streams and webhook verification."
+description = "Breaking release: 0.3 renames the stream filters language and exclude_empty_content (0.2 and 0.3 speak finlight API v3 only, 0.1.x speaks v2). Official Rust client for the finlight.me API: financial news search, lookups, real-time streams and webhook verification."
 authors = ["finlight.me <info@finlight.me>"]
 license = "MIT"
 homepage = "https://finlight.me"

@@ -472,6 +472,16 @@ impl StreamEventKind {
     }
 }
 
+/// What an article frame says about itself: the same fields as the webhook envelope. Each is
+/// `None` when the frame has no such key or the value has another type.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct FrameMeta {
+    pub event_id: Option<String>,
+    pub occurred_at: Option<String>,
+    pub payload_version: Option<i64>,
+    pub changed_fields: Option<Vec<String>>,
+}
+
 /// One element of a stream.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -482,6 +492,15 @@ pub struct StreamEvent {
     pub event: StreamEventName,
     /// The article; `None` for `Other`.
     pub data: Option<Article>,
+    /// Id of this event (`evt_...`), the same on every connection of the account and channel.
+    /// The SDK drops a repeat of it for you. `None` when the frame has none.
+    pub event_id: Option<String>,
+    /// When the event happened, as sent. `None` when the frame has none.
+    pub occurred_at: Option<String>,
+    /// Payload version of the frame (3). `None` when the frame has none.
+    pub payload_version: Option<i64>,
+    /// On `article.updated`: the fields that changed. `None` when the frame has none.
+    pub changed_fields: Option<Vec<String>>,
     raw: Arc<str>,
 }
 
@@ -490,12 +509,17 @@ impl StreamEvent {
         kind: StreamEventKind,
         event: StreamEventName,
         data: Option<Article>,
+        meta: FrameMeta,
         raw: Arc<str>,
     ) -> Self {
         StreamEvent {
             kind,
             event,
             data,
+            event_id: meta.event_id,
+            occurred_at: meta.occurred_at,
+            payload_version: meta.payload_version,
+            changed_fields: meta.changed_fields,
             raw,
         }
     }

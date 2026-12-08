@@ -166,7 +166,7 @@ async fn live_dev_smoke() {
         .stream(
             StreamParams::new()
                 .query("ticker:NVDA")
-                .language("en")
+                .languages(["en"])
                 .include([IncludeBlock::COMPANIES]),
             StreamOptions::new()
                 .on_admitted(move |_| a2.store(true, std::sync::atomic::Ordering::SeqCst)),
@@ -190,7 +190,7 @@ async fn live_dev_smoke() {
     let a2 = admitted.clone();
     let mut raw = client
         .raw_stream(
-            RawStreamParams::new().language("en"),
+            RawStreamParams::new().languages(["en"]),
             StreamOptions::new()
                 .on_admitted(move |_| a2.store(true, std::sync::atomic::Ordering::SeqCst)),
         )

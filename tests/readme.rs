@@ -77,10 +77,10 @@ fn readme_follows_the_skeleton() {
         "the breaking notice comes before Versions"
     );
     assert!(readme.contains("| SDK version | API version | Status |"));
-    assert!(readme.contains("| 0.2.x | v3"));
+    assert!(readme.contains("| 0.3.x | v3"));
     assert!(readme.contains("| 0.1.x | v2"));
     assert!(readme.contains("Rust 1.85"));
-    assert!(readme.contains("cargo add finlight-client@0.2"));
+    assert!(readme.contains("cargo add finlight-client@0.3"));
     for must in [
         "32,000 bytes",
         "2 h",
@@ -128,7 +128,7 @@ fn translations_keep_structure_and_code() {
 fn changelog_starts_with_the_breaking_note() {
     let changelog = read("CHANGELOG.md");
     let first_entry = changelog.split("\n## ").nth(1).unwrap();
-    assert!(first_entry.starts_with("0.2.0"));
+    assert!(first_entry.starts_with("0.3.0"));
     assert!(first_entry.contains("Breaking"));
     let manifest = read("Cargo.toml");
     assert!(manifest.contains("description = \"Breaking release"));

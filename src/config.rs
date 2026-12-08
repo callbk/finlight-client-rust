@@ -65,7 +65,9 @@ pub struct Config {
     pub quota_reconnect_interval: Duration,
     /// After this many `SEARCH_FAILED` in a row, the error goes to `on_error`. Default 5.
     pub search_failed_threshold: u32,
-    /// Entries of the duplicate filter of each stream. Default 1000.
+    /// Event ids the duplicate filter of each stream remembers, oldest forgotten first. Default
+    /// [`DEDUPE_CACHE_SIZE`](crate::DEDUPE_CACHE_SIZE) (10000), which is also the most: a larger
+    /// value is cut to it and logs one warning. `0` turns the filter off.
     pub dedupe_cache_size: usize,
     /// Largest incoming stream message. Default 32 MiB.
     pub max_message_bytes: usize,
@@ -102,7 +104,7 @@ impl Config {
             quota_reconnect: true,
             quota_reconnect_interval: Duration::from_secs(3600),
             search_failed_threshold: 5,
-            dedupe_cache_size: 1000,
+            dedupe_cache_size: crate::dedupe::DEDUPE_CACHE_SIZE,
             max_message_bytes: 32 * 1024 * 1024,
             connect_timeout: Duration::from_secs(30),
             http_client: None,
@@ -307,7 +309,7 @@ impl ConfigBuilder {
         quota_reconnect_interval: Duration,
         /// `SEARCH_FAILED` in a row before `on_error`.
         search_failed_threshold: u32,
-        /// Entries of the duplicate filter of each stream.
+        /// Event ids the duplicate filter of each stream remembers (at most 10000; `0` turns it off).
         dedupe_cache_size: usize,
         /// Largest incoming stream message (at least 16 MiB).
         max_message_bytes: usize,

@@ -17,7 +17,7 @@ pub fn client_from_env() -> Result<Client, Box<dyn std::error::Error>> {
 pub async fn run(client: &Client, max_items: usize) -> Result<usize, Error> {
     let params = StreamParams::new()
         .query("ticker:NVDA OR ticker:AMD")
-        .language("en")
+        .languages(["en"])
         .include([IncludeBlock::COMPANIES])
         .include_updates(true);
     let options = StreamOptions::new()

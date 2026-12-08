@@ -2,7 +2,7 @@
 
 *[English](README.md) | [简体中文](README.zh-CN.md) | 日本語 | [한국어](README.ko.md)*
 
-> **Breaking release.** 0.2 は finlight API v3 のみに対応し（REST `/v3`、WebSocket `payloadVersion` 3、v3 Webhook）、0.1 のコードは動きません。まず [0.1 からの移行](#01-からの移行)と[変更履歴](CHANGELOG.md)をお読みください。API v2 を使い続ける場合は `finlight-client = "0.1"` のままにしてください。
+> **Breaking release.** 0.3 ではストリームのフィルター `language` と `exclude_empty_content` を改名しました（`languages`、`has_content`）。0.2 と 0.3 は finlight API v3 のみに対応し（REST `/v3`、WebSocket `payloadVersion` 3、v3 Webhook）、0.1 のコードは動きません。まず [0.1 からの移行](#01-からの移行)と[変更履歴](CHANGELOG.md)をお読みください。API v2 を使い続ける場合は `finlight-client = "0.1"` のままにしてください。
 
 *この文書は英語版 README の翻訳で、英語版に合わせて順次更新されます。内容が異なる場合は英語版が優先されます。*
 
@@ -12,12 +12,13 @@
 
 | SDK version | API version | Status |
 |---|---|---|
-| 0.2.x | v3（`/v3`、WebSocket `payloadVersion` 3、Webhook v3） | 現行 |
+| 0.3.x | v3（`/v3`、WebSocket `payloadVersion` 3、Webhook v3） | 現行 |
+| 0.2.x | v3 | 前のリリース（0.3 でストリームのフィルター `language` と `exclude_empty_content` を改名） |
 | 0.1.x | v2 | 今後のリリースなし |
 
-SDK と API のバージョンは独立しています。新しい API フィールドや列挙値は 0.2.x のパッチリリースで追加されます。API v3 に対応する SDK：TypeScript 4.x、Python 3.x、PHP 2.x、Go `/v2`、.NET 2.x、Java 1.x、Ruby 1.x、Rust 0.2。
+SDK と API のバージョンは独立しています。新しい API フィールドや列挙値は 0.3.x のパッチリリースで追加されます。API v3 に対応する SDK：TypeScript 4.x、Python 3.x、PHP 2.x、Go `/v2`、.NET 2.x、Java 1.x、Ruby 1.x、Rust 0.3。
 
-Cargo は `"0.1"` を 0.2 に上げません。`"*"` のようなワイルドカードは上げるので、マイナーバージョンを固定してください。
+Cargo は `"0.1"` を 0.2 に、`"0.2"` を 0.3 に上げません。`"*"` のようなワイルドカードは上げるので、マイナーバージョンを固定してください。
 
 ## 動作要件
 
@@ -29,7 +30,7 @@ Cargo は `"0.1"` を 0.2 に上げません。`"*"` のようなワイルドカ
 ## インストール
 
 ```bash
-cargo add finlight-client@0.2 tokio --features tokio/full
+cargo add finlight-client@0.3 tokio --features tokio/full
 cargo add futures-util   # for StreamExt on streams
 ```
 
@@ -183,7 +184,7 @@ async fn main() -> Result<(), Error> {
     let client = Client::new(Config::new("your-api-key"))?;
     let params = StreamParams::new()
         .query("ticker:NVDA")
-        .language("en")
+        .languages(["en"])
         .include_updates(true)
         .include([IncludeBlock::COMPANIES, IncludeBlock::EVENTS]);
     let options = StreamOptions::new()
@@ -216,7 +217,9 @@ async fn main() -> Result<(), Error> {
 - ストリームを drop するか `stream.close().await` を呼ぶと、ソケットを 1000 で閉じ、バックグラウンド処理をすべて止めます。
 - キーの拒否、WebSocket を含まないプラン、無効な購読、クローズコード 1008、`connection_limit` によるプリエンプト（`Error::Preempted`）では、ストリームは `Err` で終了します。その他の問題は `on_error` に渡され、ストリームは続きます。フック内の panic は捕捉されてログに記録されます。
 - **WebSocket クォータの使い切り。** 期間のクォータを使い切った場合（ダイヤル拒否または `quota_exceeded` プリエンプト）、ストリームは終了せず、クォータが戻るまで 1 時間ごとに再試行します。待機のたびに警告を記録し、`on_quota_wait` に通知します。`Config::quota_reconnect` を `false` にするとエラーで終了します。`quota_reconnect_interval` で間隔を変えられます。REST は待ちません。月次の 429 はすぐに失敗します。
-- `raw_stream` には `include` もエンリッチ用のフィルターもありません。`source_types` と `exclude_source_types` は使えます。
+- **フィルター。** `stream()` は検索と同じ 19 個のフィルター（`languages`、`has_content`、`roles`、`min_relevance`、`event_types` など）に加えて `include`、`include_updates`、`client_nonce` を受け取ります。`raw_stream()` は `RAW_FILTER_KEYS` の 6 個のフィルターと `include_updates`、`client_nonce` を受け取ります。一覧は `finlight::ARTICLE_FILTER_KEYS` と `finlight::RAW_FILTER_KEYS` です。`from_json` は他のキーを理由つきで拒否します（例：`stream parameter "limit": not available on a stream`）。`client_nonce` を指定すると、その値がストリームのすべての接続で送られます。指定しない場合は接続ごとに SDK が作ります。
+- **重複。** 記事フレームには `event_id` があり、各アイテムから `event_id`、`occurred_at`、`payload_version`、`changed_fields` を読めます（フレームに無ければ `None`）。SDK はすでに配信した `event_id` のフレームを破棄します。キャッシュはストリームごとに 1 つで、再接続とローテーションをまたいで保持され、ストリーム間では共有されず、直近 `DEDUPE_CACHE_SIZE`（10000）件の ID を覚えます。`event_id` の無いフレームはそのまま配信されます。
+- `raw_stream` には `include` もエンリッチ用のフィルターもありません。フィルターは `RAW_FILTER_KEYS` の 6 個です。
 
 ## Webhook
 
@@ -332,7 +335,7 @@ finlight::Error                       kind()
 | `long_backoff` | 60 秒 | 「接続数超過」と 429 によるダイヤル拒否後の待ち時間。 |
 | `quota_reconnect` / `quota_reconnect_interval` | `true` / 1 時間 | ストリームのみ：WebSocket クォータを使い切ったら 1 時間ごとに再試行（`false` で終了）。REST は新しいクォータを待ちません。 |
 | `search_failed_threshold` | 5 | `SEARCH_FAILED` がこの回数続くと `on_error` に通知。 |
-| `dedupe_cache_size` | 1000 | ストリームごとの重複フィルターの件数。 |
+| `dedupe_cache_size` | 10000（上限） | ストリームごとの重複フィルターが覚えるイベント ID の数（古いものから忘れる）。大きい値は警告つきで 10000 に切り詰められ、`0` でフィルターを無効にします。 |
 | `max_message_bytes` | 32 MiB（最小 16 MiB） | 受信するストリームメッセージの上限。 |
 | `connect_timeout` | 30 秒 | WebSocket のダイヤルとハンドシェイクのタイムアウト。 |
 | `http_client` | - | REST 用の独自 `reqwest::Client`（プロキシなど）。その場合は独自のタイムアウトが適用され `timeout` は使われません。独自の再試行は無効にしてください。SDK はこのクライアントを閉じません。 |
@@ -354,7 +357,7 @@ SDK は `tracing` でターゲット `finlight` にログを出します。サ�
 
 ## 0.1 からの移行
 
-詳しいガイドは [docs.finlight.me](https://docs.finlight.me) にあります。主な変更点：
+詳しいガイドは [docs.finlight.me](https://docs.finlight.me) にあります。0.2 から 0.3 では、ストリームの 2 つのフィルターだけが改名されました。`stream()` と `raw_stream()` の `language` は `languages`（リスト）に、`stream()` の `exclude_empty_content` は `has_content` になります。サーバーは古い名前を受け付けなくなったため、古い名前の `from_json` は接続前に `Error::Validation` で失敗します。それ以外は追加のみです。0.1 からの主な変更点：
 
 | 0.1（API v2） | 0.2（API v3） |
 |---|---|

@@ -2,7 +2,7 @@
 
 *English | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md)*
 
-> **Breaking release.** 0.2 speaks finlight API v3 only (REST `/v3`, WebSocket `payloadVersion` 3, v3 webhooks) and does not run 0.1 code. Read [Migrating from 0.1](#migrating-from-01) and the [changelog](CHANGELOG.md) first. To stay on API v2, keep `finlight-client = "0.1"`.
+> **Breaking release.** 0.3 renames the stream filters `language` and `exclude_empty_content` (`languages`, `has_content`); 0.2 and 0.3 speak finlight API v3 only (REST `/v3`, WebSocket `payloadVersion` 3, v3 webhooks) and do not run 0.1 code. Read [Migrating from 0.1](#migrating-from-01) and the [changelog](CHANGELOG.md) first. To stay on API v2, keep `finlight-client = "0.1"`.
 
 Async client for [finlight.me](https://finlight.me): search financial news, look up articles, companies and sources, follow live articles over WebSocket, and verify webhooks. The crate is `finlight-client`; the library is imported as `finlight`.
 
@@ -10,12 +10,13 @@ Async client for [finlight.me](https://finlight.me): search financial news, look
 
 | SDK version | API version | Status |
 |---|---|---|
-| 0.2.x | v3 (`/v3`, WebSocket `payloadVersion` 3, webhooks v3) | current |
+| 0.3.x | v3 (`/v3`, WebSocket `payloadVersion` 3, webhooks v3) | current |
+| 0.2.x | v3 | previous release (stream filters `language` and `exclude_empty_content` are renamed in 0.3) |
 | 0.1.x | v2 | no further releases |
 
-SDK and API versions are independent: new API fields and enum values arrive as 0.2.x patch releases. These SDKs speak API v3: TypeScript 4.x, Python 3.x, PHP 2.x, Go `/v2`, .NET 2.x, Java 1.x, Ruby 1.x, Rust 0.2.
+SDK and API versions are independent: new API fields and enum values arrive as 0.3.x patch releases. These SDKs speak API v3: TypeScript 4.x, Python 3.x, PHP 2.x, Go `/v2`, .NET 2.x, Java 1.x, Ruby 1.x, Rust 0.3.
 
-Cargo never moves `"0.1"` to 0.2. A wildcard like `"*"` does, so pin the minor version.
+Cargo never moves `"0.1"` to 0.2, or `"0.2"` to 0.3. A wildcard like `"*"` does, so pin the minor version.
 
 ## Requirements
 
@@ -27,7 +28,7 @@ Cargo never moves `"0.1"` to 0.2. A wildcard like `"*"` does, so pin the minor v
 ## Installation
 
 ```bash
-cargo add finlight-client@0.2 tokio --features tokio/full
+cargo add finlight-client@0.3 tokio --features tokio/full
 cargo add futures-util   # for StreamExt on streams
 ```
 
@@ -181,7 +182,7 @@ async fn main() -> Result<(), Error> {
     let client = Client::new(Config::new("your-api-key"))?;
     let params = StreamParams::new()
         .query("ticker:NVDA")
-        .language("en")
+        .languages(["en"])
         .include_updates(true)
         .include([IncludeBlock::COMPANIES, IncludeBlock::EVENTS]);
     let options = StreamOptions::new()
@@ -208,13 +209,15 @@ Things to know:
 - **Connection limit.** Your plan's WebSocket limit is shared by enriched streams, raw streams and older SDK versions. Do not run old and new streams side by side. When the limit is reached the SDK waits at least 60 s and tries again; `StreamOptions::takeover(true)` replaces your stalest connection instead.
 - **Two hour limit.** The gateway ends every connection after 2 h. The SDK opens a new connection before that, re-subscribes, and closes the old one once the new one is admitted. When your plan is at its connection limit (for example a limit of 1), the old connection still counts and the new dial is refused; the SDK then closes the old connection and dials again at once, so the gap is about one dial long. Only if that dial is refused too does the usual wait of at least 60 s apply.
 - **Initial push.** After each subscribe the enriched stream sends the latest matching article. It can be old. The SDK drops it when it was already delivered on this stream.
+- **Filters.** `stream()` takes the same 19 filters as search (`languages`, `has_content`, `roles`, `min_relevance`, `event_types`, ...) plus `include`, `include_updates` and `client_nonce`. `raw_stream()` takes the six filters of `RAW_FILTER_KEYS` and `include_updates`, `client_nonce`. The lists are `finlight::ARTICLE_FILTER_KEYS` and `finlight::RAW_FILTER_KEYS`. `from_json` rejects every other key with the reason, for example `stream parameter "limit": not available on a stream`. A set `client_nonce` goes out on every connection of the stream; without it the SDK makes one per connection.
+- **Duplicates.** Every article frame carries an `event_id`, and each item gives you `event_id`, `occurred_at`, `payload_version` and `changed_fields` (each `None` when the frame has none). The SDK drops a frame whose `event_id` it already delivered: one cache per stream, kept over reconnects and rotations, never shared between streams, holding the last `DEDUPE_CACHE_SIZE` (10000) ids. A frame without an `event_id` is delivered.
 - **Large frames.** Live frames over 32,000 bytes are dropped by the server without notice. This can happen with `include: content` on long articles. Fetch the text with `articles().get(id, ...)` instead.
 - `on_admitted` fires before the server checks your subscribe. It does not mean the subscribe was accepted.
 - The SDK does not backfill. `on_reconnect` gives you `last_seen_at` so you can fill gaps through REST.
 - Dropping the stream or `stream.close().await` closes the socket with 1000 and stops all background work.
 - A stream ends with an `Err` for a refused key, a plan without WebSockets, an invalid subscribe, close code 1008 and a `connection_limit` preemption (`Error::Preempted`). Other problems go to `on_error` and the stream keeps running. Panics in hooks are caught and logged.
 - **Used-up WebSocket quota.** When the quota of the period is used up (refused dial or `quota_exceeded` preemption), the stream does not end: it tries again every hour until the quota allows it. Each wait is logged as a warning and reported to `on_quota_wait`. Set `Config::quota_reconnect` to `false` to end the stream with the error instead; `quota_reconnect_interval` changes the interval. REST calls never wait: a monthly 429 fails at once.
-- `raw_stream` has no `include` and no enrichment filters. It does take `source_types` and `exclude_source_types`.
+- `raw_stream` has no `include` and no enrichment filters; its filters are the six of `RAW_FILTER_KEYS`.
 
 ## Webhooks
 
@@ -330,7 +333,7 @@ Cancel a call by dropping its future, for example with `tokio::time::timeout` or
 | `long_backoff` | 60 s | Wait after "too many connections" and 429 dial refusals. |
 | `quota_reconnect` / `quota_reconnect_interval` | `true` / 1 h | Streams only: when the WebSocket quota is used up, retry every hour (`false` ends the stream). REST never waits for a new quota. |
 | `search_failed_threshold` | 5 | After this many `SEARCH_FAILED` in a row an error goes to `on_error`. |
-| `dedupe_cache_size` | 1000 | Entries of the duplicate filter per stream. |
+| `dedupe_cache_size` | 10000 (the most) | Event ids the duplicate filter of each stream remembers, oldest forgotten first. A larger value is cut to 10000 with a warning; `0` turns the filter off. |
 | `max_message_bytes` | 32 MiB (min. 16 MiB) | Largest incoming stream message. |
 | `connect_timeout` | 30 s | WebSocket dial and handshake timeout. |
 | `http_client` | - | Your own `reqwest::Client` for REST, e.g. for a proxy. Its own timeouts then apply and `timeout` is not used; switch off its own retries. The SDK never closes it. |
@@ -352,9 +355,9 @@ The SDK logs through `tracing` with the target `finlight`. Without a subscriber 
 
 ## Migrating from 0.1
 
-The full guide is on [docs.finlight.me](https://docs.finlight.me). The main changes:
+The full guide is on [docs.finlight.me](https://docs.finlight.me). From 0.2 to 0.3 only two stream filters are renamed: `language` is now `languages` (a list) on `stream()` and `raw_stream()`, and `exclude_empty_content` is now `has_content` on `stream()`. The server no longer accepts the old names, so `from_json` with them fails with `Error::Validation` before the stream connects. Everything else is additive. The main changes from 0.1:
 
-| 0.1 (API v2) | 0.2 (API v3) |
+| 0.1 (API v2) | 0.3 (API v3) |
 |---|---|
 | `use finlight_client::...` | `use finlight::...` (the crate is still `finlight-client`) |
 | `client.articles.fetch_articles(&GetArticlesParams {..})` | `client.articles().search(&SearchParams::new()...)`, `search_all(...)` |

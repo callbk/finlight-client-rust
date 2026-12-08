@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 
+use crate::models::FrameMeta;
 use crate::vocab::{ConnectionErrorCode, PreemptReason, StreamEventName};
 
 #[derive(Debug)]
@@ -32,10 +33,12 @@ pub(crate) enum Frame {
     Article {
         event: StreamEventName,
         updated: bool,
+        meta: FrameMeta,
         data: Box<RawValue>,
     },
     Other {
         event: StreamEventName,
+        meta: FrameMeta,
     },
     Ignored(&'static str),
 }
@@ -48,6 +51,34 @@ struct Envelope {
     action: Option<Value>,
     #[serde(default)]
     data: Option<Box<RawValue>>,
+    #[serde(default, rename = "eventId")]
+    event_id: Option<Value>,
+    #[serde(default, rename = "occurredAt")]
+    occurred_at: Option<Value>,
+    #[serde(default, rename = "payloadVersion")]
+    payload_version: Option<Value>,
+    #[serde(default, rename = "changedFields")]
+    changed_fields: Option<Value>,
+}
+
+impl Envelope {
+    fn meta(&self) -> FrameMeta {
+        let text = |v: &Option<Value>| v.as_ref().and_then(Value::as_str).map(str::to_owned);
+        FrameMeta {
+            event_id: text(&self.event_id),
+            occurred_at: text(&self.occurred_at),
+            payload_version: self.payload_version.as_ref().and_then(Value::as_i64),
+            changed_fields: self
+                .changed_fields
+                .as_ref()
+                .and_then(Value::as_array)
+                .and_then(|list| {
+                    list.iter()
+                        .map(|v| v.as_str().map(str::to_owned))
+                        .collect::<Option<Vec<_>>>()
+                }),
+        }
+    }
 }
 
 fn obj(raw: &Option<Box<RawValue>>) -> Map<String, Value> {
@@ -71,6 +102,7 @@ fn int(m: &Map<String, Value>, key: &str) -> Option<i64> {
 /// Decodes one text frame. `None` when the text is not a JSON object.
 pub(crate) fn decode(text: &str) -> Option<Frame> {
     let env: Envelope = serde_json::from_str(text).ok()?;
+    let meta = env.meta();
     if let Some(event) = env.event {
         let Value::String(event) = event else {
             return Some(Frame::Ignored("event is not a string"));
@@ -81,6 +113,7 @@ pub(crate) fn decode(text: &str) -> Option<Frame> {
                 Some(data) => Frame::Article {
                     updated: name == StreamEventName::ArticleUpdated,
                     event: name,
+                    meta,
                     data,
                 },
                 None => Frame::Ignored("article frame without data"),
@@ -110,7 +143,7 @@ pub(crate) fn decode(text: &str) -> Option<Frame> {
                     details: d.get("details").cloned(),
                 }
             }
-            other => Frame::Other { event: other },
+            other => Frame::Other { event: other, meta },
         });
     }
     // v2 form: control frames only.
@@ -196,7 +229,7 @@ mod tests {
     fn unknown_events_are_other() {
         assert!(matches!(
             decode(r#"{"event":"connection.draining","payloadVersion":3,"data":{"inMs":1}}"#),
-            Some(Frame::Other { event }) if event == "connection.draining"
+            Some(Frame::Other { event, .. }) if event == "connection.draining"
         ));
         assert!(matches!(
             decode(r#"{"event":"article.retracted","data":{}}"#),
