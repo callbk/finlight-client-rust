@@ -6,7 +6,6 @@
 //! `watchdog_timeout`, renews the connection after `rotation_interval` and redials with the
 //! same subscribe after every drop. Duplicates are filtered per stream.
 
-use std::collections::{HashSet, VecDeque};
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
@@ -17,12 +16,12 @@ use std::time::{Duration, SystemTime};
 
 use futures_core::Stream;
 use serde_json::{Map, Value};
-use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, Interval, MissedTickBehavior};
 
 use crate::config::Config;
+use crate::dedupe::EventIdCache;
 use crate::error::{
     ApiError, ApiErrorData, ApiErrorKind, Error, FieldIssue, PreemptedError, Result,
 };
@@ -238,7 +237,7 @@ pub(crate) fn start(
     });
     let driver = Driver {
         url: cfg.stream_url(raw),
-        dedupe: Dedupe::new(cfg.dedupe_cache_size),
+        dedupe: EventIdCache::new(cfg.dedupe_cache_size),
         cfg,
         raw,
         subscribe,
@@ -327,44 +326,6 @@ impl Conn {
     }
 }
 
-struct Dedupe {
-    cap: usize,
-    order: VecDeque<String>,
-    keys: HashSet<String>,
-}
-
-impl Dedupe {
-    fn new(cap: usize) -> Self {
-        Dedupe {
-            cap,
-            order: VecDeque::new(),
-            keys: HashSet::new(),
-        }
-    }
-
-    /// `true` when the key was seen before (and refreshes it).
-    fn seen(&mut self, key: String) -> bool {
-        if self.cap == 0 {
-            return false;
-        }
-        if self.keys.contains(&key) {
-            if let Some(pos) = self.order.iter().position(|k| *k == key) {
-                self.order.remove(pos);
-            }
-            self.order.push_back(key);
-            return true;
-        }
-        self.keys.insert(key.clone());
-        self.order.push_back(key);
-        while self.order.len() > self.cap {
-            if let Some(old) = self.order.pop_front() {
-                self.keys.remove(&old);
-            }
-        }
-        false
-    }
-}
-
 const NO_WEBSOCKETS_PREFIX: &str = "Your subscription does not include WebSockets";
 const QUOTA_PREFIX: &str = "WebSocket quota exceeded";
 const TOO_MANY_PREFIX: &str = "Too many concurrent connections";
@@ -422,10 +383,11 @@ fn stream_error(
                         .collect()
                 })
                 .unwrap_or_default();
-            let issue = if constraints.is_empty() {
-                None
-            } else {
-                Some(constraints.values().cloned().collect::<Vec<_>>().join("; "))
+            // The server's own `issue`; several issues of one field are joined with ", ".
+            let issue = match item.get("issue").and_then(Value::as_str) {
+                Some(text) => Some(text.to_owned()),
+                None if constraints.is_empty() => None,
+                None => Some(constraints.values().cloned().collect::<Vec<_>>().join(", ")),
             };
             errors.push(FieldIssue {
                 field: item.get("field").and_then(Value::as_str).map(str::to_owned),
@@ -516,7 +478,7 @@ struct Driver {
     quota_waits: u32,
     search_failed: u32,
     pending_quota_error: Option<Error>,
-    dedupe: Dedupe,
+    dedupe: EventIdCache,
     last_seen_nanos: Option<i128>,
 }
 
@@ -656,10 +618,11 @@ impl Driver {
 
     fn subscribe_text(&self) -> String {
         let mut frame = self.subscribe.clone();
-        frame.insert(
-            "clientNonce".into(),
-            Value::String(format!("c-{}", uuid::Uuid::new_v4())),
-        );
+        // A nonce the caller set goes out on every connection; otherwise each connection
+        // gets its own.
+        frame
+            .entry("clientNonce")
+            .or_insert_with(|| Value::String(format!("c-{}", uuid::Uuid::new_v4())));
         Value::Object(frame).to_string()
     }
 
@@ -986,6 +949,7 @@ impl Driver {
             Frame::Article {
                 event,
                 updated,
+                meta,
                 data,
             } => {
                 self.search_failed = 0;
@@ -1001,11 +965,14 @@ impl Driver {
                         return;
                     }
                 };
-                let digest = hex::encode(Sha256::digest(data.get().as_bytes()));
-                let key = format!("{}\n{}\n{digest}", event.as_str(), article.id);
-                if self.dedupe.seen(key) {
-                    tracing::debug!(target: "finlight", id = %article.id, "dropped a duplicate {event}");
-                    return;
+                // The eventId is the same on every connection of the account and channel, so a
+                // replay after a reconnect or a rotation is dropped here. A frame without one
+                // cannot be told apart and is delivered.
+                if let Some(event_id) = &meta.event_id {
+                    if !self.dedupe.add(event_id) {
+                        tracing::debug!(target: "finlight", %event_id, "dropped a duplicate {event}");
+                        return;
+                    }
                 }
                 let seen = if self.raw {
                     article.first_seen_at.clone()
@@ -1027,15 +994,17 @@ impl Driver {
                     kind,
                     event,
                     Some(article),
+                    meta,
                     Arc::from(text),
                 )));
             }
-            Frame::Other { event } => {
+            Frame::Other { event, meta } => {
                 tracing::debug!(target: "finlight", %event, "unknown stream event");
                 let _ = self.tx.send(Ok(StreamEvent::new(
                     StreamEventKind::Other,
                     event,
                     None,
+                    meta,
                     Arc::from(text),
                 )));
             }

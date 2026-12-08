@@ -1,6 +1,7 @@
 //! S-01 .. S-29, R-13, R-14: WebSocket sessions played against the in-process server, on the
 //! paused tokio clock.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -19,6 +20,9 @@ use crate::common::{
     KIT_API_KEY, advance, load, run_paused, settle, spawn_spinner, wait_for, without,
 };
 
+/// One `errors[]` entry: field, issue, constraints.
+pub type Detail = (Option<String>, Option<String>, BTreeMap<String, String>);
+
 /// What a session test can see of an error.
 #[derive(Debug, Clone, Default)]
 pub struct ErrInfo {
@@ -32,6 +36,8 @@ pub struct ErrInfo {
     pub new_lease_id: Option<String>,
     pub fields: Vec<(Option<String>, bool)>,
     pub allowed_values: Vec<Option<Vec<String>>>,
+    /// `errors[]` as `(field, issue, constraints)`.
+    pub details: Vec<Detail>,
 }
 
 pub fn err_info(e: &Error) -> ErrInfo {
@@ -60,6 +66,17 @@ pub fn err_info(e: &Error) -> ErrInfo {
                 .errors()
                 .iter()
                 .map(|i| i.allowed_values.clone())
+                .collect();
+            info.details = a
+                .errors()
+                .iter()
+                .map(|i| {
+                    (
+                        i.field.clone(),
+                        i.issue.clone(),
+                        i.constraints.clone().unwrap_or_default(),
+                    )
+                })
                 .collect();
         }
         Error::Preempted(p) => {
@@ -395,11 +412,22 @@ async fn check_expect(
             if let Some(id) = step["id"].as_str() {
                 assert_eq!(item.data.as_ref().unwrap().id, id);
             }
+            if let Some(event_id) = step["eventId"].as_str() {
+                assert_eq!(item.event_id.as_deref(), Some(event_id));
+            }
         }
         "duplicateDropped" => {
             settle().await;
             let o = s.probe.obs();
             assert_eq!(o.items.len(), c.items, "the duplicate is not delivered");
+            if let Some(event_id) = step["eventId"].as_str() {
+                let delivered = o
+                    .items
+                    .iter()
+                    .filter(|i| i.event_id.as_deref() == Some(event_id))
+                    .count();
+                assert_eq!(delivered, 1, "{event_id} was delivered once");
+            }
             assert!(o.terminal.is_none());
         }
         "liveness" => {
@@ -817,6 +845,67 @@ fn s29() {
     })
 }
 
+/// The server's answer to a key the SDK never sends: the stream ends with the details as sent.
+fn rejected_key(
+    file: &'static str,
+    key: &'static str,
+    local: &'static str,
+    field_issue: &'static str,
+) -> impl FnOnce() {
+    move || {
+        run_paused(async move {
+            // Locally the key is refused before any dial, with the text of the contract.
+            let err = StreamParams::from_json(&format!("{{\"{key}\":\"x\"}}")).unwrap_err();
+            assert!(matches!(&err, Error::Validation(v) if v.param() == Some(key)));
+            assert_eq!(err.to_string(), local);
+            // If the server sees it anyway, the stream ends terminally with errors[] intact.
+            let s = play(
+                &session(file),
+                Opts {
+                    forbidden: vec![key],
+                    ..Default::default()
+                },
+            )
+            .await;
+            {
+                let o = s.probe.obs();
+                let err = o.terminal.clone().expect("a terminal error");
+                assert_eq!(err.api_kind.as_deref(), Some("validation_failed"));
+                assert_eq!(
+                    err.details,
+                    vec![(
+                        Some(key.to_owned()),
+                        Some(field_issue.to_owned()),
+                        BTreeMap::from([(key.to_owned(), field_issue.to_owned())]),
+                    )]
+                );
+            }
+            s.finish().await;
+        })
+    }
+}
+
+fn s32() {
+    run_paused(async {
+        let s = play(
+            &session("validation-failed-bad-query.json"),
+            Opts::default(),
+        )
+        .await;
+        {
+            let o = s.probe.obs();
+            let err = o.terminal.clone().expect("a terminal error");
+            assert_eq!(err.api_kind.as_deref(), Some("validation_failed"));
+            assert_eq!(err.code.as_deref(), Some("VALIDATION_FAILED"));
+            assert_eq!(err.details.len(), 1);
+            assert_eq!(err.details[0].0.as_deref(), Some("badQuery"));
+            assert_eq!(err.details[0].1.as_deref(), Some("Unexpected end of input"));
+            assert!(o.reconnects.is_empty(), "no reconnect");
+        }
+        s.finish().await;
+    })
+}
+
 fn s12() {
     run_paused(async {
         let s = play(&session("v2-invalid-json-error.json"), Opts::default()).await;
@@ -994,6 +1083,27 @@ pub fn cases() -> Vec<crate::common::Case> {
             Box::new(simple("dial-quota-exceeded-no-reconnect.json")),
         ),
         ("S-29", Box::new(s29)),
+        (
+            "S-30",
+            Box::new(rejected_key(
+                "validation-failed-renamed-field.json",
+                "language",
+                "stream parameter \"language\": renamed to languages",
+                "renamed to languages",
+            )),
+        ),
+        (
+            "S-31",
+            Box::new(rejected_key(
+                "validation-failed-unknown-field.json",
+                "limit",
+                "stream parameter \"limit\": not available on a stream",
+                "not available on a stream",
+            )),
+        ),
+        ("S-32", Box::new(s32)),
+        ("S-33", Box::new(simple("rotation-replay-dropped.json"))),
+        ("S-34", Box::new(simple("updates-same-payload.json"))),
     ]
 }
 

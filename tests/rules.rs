@@ -139,13 +139,13 @@ fn scope_requests_carry_no_v2_keys() {
             .sources(["a"])
             .exclude_sources(["b"])
             .opt_in_sources(["c"])
-            .language("en")
+            .languages(["en"])
             .tickers(["XMPL"])
             .countries(["US"])
             .categories(["markets"])
             .source_types([SourceType::NEWSWIRE, "wire_service"])
             .exclude_source_types([SourceType::BLOG])
-            .exclude_empty_content(false)
+            .has_content(false)
             .include_updates(true)
             .include([IncludeBlock::COMPANIES]);
         let mut s = c.stream(params, StreamOptions::new()).await.unwrap();
@@ -164,7 +164,7 @@ fn scope_requests_carry_no_v2_keys() {
             .exclude_sources(["b"])
             .source_types([SourceType::PRESS_RELEASE])
             .exclude_source_types([SourceType::AGGREGATOR])
-            .language("en")
+            .languages(["en"])
             .include_updates(true);
         let mut s = c.raw_stream(raw, StreamOptions::new()).await.unwrap();
         let dial = ws.wait_dial(1).await;
@@ -212,7 +212,12 @@ fn scope_sources_have_no_v1_v2_paths_or_keys() {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let text = std::fs::read_to_string(&path).unwrap().to_ascii_lowercase();
         for t in tokens {
-            if text.contains(t) && !(name == "frames.rs" && t == "sendarticle") {
+            // frames.rs names the v2 `sendArticle` frame it ignores; filters.rs holds the one
+            // table of v2 switch names that local key errors answer with their contract text.
+            let allowed = (name == "frames.rs" && t == "sendarticle")
+                || (name == "filters.rs"
+                    && matches!(t, "includecontent" | "includeentities" | "extended"));
+            if text.contains(t) && !allowed {
                 hits.push(format!("{name}: {t}"));
             }
         }
@@ -609,7 +614,7 @@ fn config_defaults_and_overrides() {
     assert!(c.quota_reconnect);
     assert_eq!(c.quota_reconnect_interval, Duration::from_secs(3600));
     assert_eq!(c.search_failed_threshold, 5);
-    assert_eq!(c.dedupe_cache_size, 1000);
+    assert_eq!(c.dedupe_cache_size, 10_000);
     assert_eq!(c.max_message_bytes, 32 * 1024 * 1024);
     assert_eq!(c.connect_timeout, Duration::from_secs(30));
     assert_eq!(DEFAULT_TOLERANCE, Duration::from_secs(300));

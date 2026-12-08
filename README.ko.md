@@ -12,12 +12,13 @@
 
 | SDK version | API version | Status |
 |---|---|---|
-| 0.2.x | v3 (`/v3`, WebSocket `payloadVersion` 3, 웹훅 v3) | 현재 |
+| 0.3.x | v3 (`/v3`, WebSocket `payloadVersion` 3, 웹훅 v3) | 현재 |
+| 0.2.x | v3 | 이전 릴리스 (0.3에서 스트림 필터 `language`와 `exclude_empty_content` 이름 변경) |
 | 0.1.x | v2 | 추가 릴리스 없음 |
 
-SDK 버전과 API 버전은 서로 독립적입니다. 새 API 필드와 열거 값은 0.2.x 패치 릴리스로 추가됩니다. API v3를 지원하는 SDK: TypeScript 4.x, Python 3.x, PHP 2.x, Go `/v2`, .NET 2.x, Java 1.x, Ruby 1.x, Rust 0.2.
+SDK 버전과 API 버전은 서로 독립적입니다. 새 API 필드와 열거 값은 0.3.x 패치 릴리스로 추가됩니다. API v3를 지원하는 SDK: TypeScript 4.x, Python 3.x, PHP 2.x, Go `/v2`, .NET 2.x, Java 1.x, Ruby 1.x, Rust 0.3.
 
-Cargo는 `"0.1"`을 0.2로 올리지 않습니다. `"*"` 같은 와일드카드는 올리므로 마이너 버전을 고정하세요.
+Cargo는 `"0.1"`을 0.2로, `"0.2"`를 0.3으로 올리지 않습니다. `"*"` 같은 와일드카드는 올리므로 마이너 버전을 고정하세요.
 
 ## 요구 사항
 
@@ -29,7 +30,7 @@ Cargo는 `"0.1"`을 0.2로 올리지 않습니다. `"*"` 같은 와일드카드�
 ## 설치
 
 ```bash
-cargo add finlight-client@0.2 tokio --features tokio/full
+cargo add finlight-client@0.3 tokio --features tokio/full
 cargo add futures-util   # for StreamExt on streams
 ```
 
@@ -183,7 +184,7 @@ async fn main() -> Result<(), Error> {
     let client = Client::new(Config::new("your-api-key"))?;
     let params = StreamParams::new()
         .query("ticker:NVDA")
-        .language("en")
+        .languages(["en"])
         .include_updates(true)
         .include([IncludeBlock::COMPANIES, IncludeBlock::EVENTS]);
     let options = StreamOptions::new()
@@ -216,7 +217,9 @@ async fn main() -> Result<(), Error> {
 - 스트림을 drop하거나 `stream.close().await`를 호출하면 소켓을 1000으로 닫고 모든 백그라운드 작업을 멈춥니다.
 - 키 거부, WebSocket이 없는 요금제, 잘못된 구독, 종료 코드 1008, `connection_limit` 선점(`Error::Preempted`)에서는 스트림이 `Err`로 끝납니다. 그 밖의 문제는 `on_error`로 전달되고 스트림은 계속됩니다. 훅의 panic은 잡아서 로그에 남깁니다.
 - **WebSocket 할당량 소진.** 기간 할당량을 다 쓰면(다이얼 거부 또는 `quota_exceeded` 선점) 스트림은 끝나지 않고, 할당량이 허용할 때까지 1시간마다 다시 시도합니다. 대기할 때마다 경고를 남기고 `on_quota_wait`에 알립니다. `Config::quota_reconnect`를 `false`로 두면 오류로 끝납니다. `quota_reconnect_interval`로 간격을 바꿀 수 있습니다. REST 호출은 기다리지 않습니다. 월간 429는 즉시 실패합니다.
-- `raw_stream`에는 `include`도 보강 필터도 없습니다. `source_types`와 `exclude_source_types`는 쓸 수 있습니다.
+- **필터.** `stream()`은 검색과 같은 19개 필터(`languages`, `has_content`, `roles`, `min_relevance`, `event_types` 등)와 `include`, `include_updates`, `client_nonce`를 받습니다. `raw_stream()`은 `RAW_FILTER_KEYS`의 6개 필터와 `include_updates`, `client_nonce`를 받습니다. 목록은 `finlight::ARTICLE_FILTER_KEYS`와 `finlight::RAW_FILTER_KEYS`입니다. `from_json`은 다른 키를 이유와 함께 거부합니다(예: `stream parameter "limit": not available on a stream`). `client_nonce`를 지정하면 그 값이 스트림의 모든 연결에서 전송되고, 지정하지 않으면 SDK가 연결마다 만듭니다.
+- **중복.** 기사 프레임에는 `event_id`가 있고, 각 항목에서 `event_id`, `occurred_at`, `payload_version`, `changed_fields`를 읽을 수 있습니다(프레임에 없으면 `None`). SDK는 이미 전달한 `event_id`의 프레임을 버립니다. 캐시는 스트림마다 하나이며, 재연결과 로테이션 후에도 유지되고, 스트림 간에 공유되지 않으며, 최근 `DEDUPE_CACHE_SIZE`(10000)개의 ID를 기억합니다. `event_id`가 없는 프레임은 그대로 전달됩니다.
+- `raw_stream`에는 `include`도 보강 필터도 없습니다. 필터는 `RAW_FILTER_KEYS`의 6개입니다.
 
 ## 웹훅
 
@@ -332,7 +335,7 @@ finlight::Error                       kind()
 | `long_backoff` | 60초 | "연결 과다"와 429 다이얼 거부 후 대기 시간. |
 | `quota_reconnect` / `quota_reconnect_interval` | `true` / 1시간 | 스트림 전용: WebSocket 할당량을 다 쓰면 1시간마다 재시도(`false`면 종료). REST는 새 할당량을 기다리지 않습니다. |
 | `search_failed_threshold` | 5 | `SEARCH_FAILED`가 이만큼 연속되면 `on_error`에 알림. |
-| `dedupe_cache_size` | 1000 | 스트림별 중복 필터 항목 수. |
+| `dedupe_cache_size` | 10000 (최대) | 스트림별 중복 필터가 기억하는 이벤트 ID 수(오래된 것부터 잊음). 더 큰 값은 경고와 함께 10000으로 줄어들고, `0`이면 필터가 꺼집니다. |
 | `max_message_bytes` | 32 MiB(최소 16 MiB) | 수신 스트림 메시지의 최대 크기. |
 | `connect_timeout` | 30초 | WebSocket 다이얼과 핸드셰이크 타임아웃. |
 | `http_client` | - | REST용 자체 `reqwest::Client`(예: 프록시). 이 경우 그 클라이언트의 타임아웃이 적용되고 `timeout`은 쓰이지 않습니다. 자체 재시도는 끄세요. SDK는 이 클라이언트를 닫지 않습니다. |
@@ -354,9 +357,9 @@ SDK는 `tracing`으로 대상 `finlight`에 로그를 남깁니다. 구독자가
 
 ## 0.1에서 마이그레이션
 
-전체 가이드는 [docs.finlight.me](https://docs.finlight.me)에 있습니다. 주요 변경 사항:
+전체 가이드는 [docs.finlight.me](https://docs.finlight.me)에 있습니다. 0.2에서 0.3으로 갈 때는 스트림 필터 두 개만 이름이 바뀝니다. `stream()`과 `raw_stream()`의 `language`는 `languages`(목록)가 되고, `stream()`의 `exclude_empty_content`는 `has_content`가 됩니다. 서버가 이전 이름을 더 이상 받지 않으므로, 이전 이름을 쓴 `from_json`은 연결 전에 `Error::Validation`으로 실패합니다. 나머지는 모두 추가입니다. 0.1에서의 주요 변경 사항:
 
-| 0.1 (API v2) | 0.2 (API v3) |
+| 0.1 (API v2) | 0.3 (API v3) |
 |---|---|
 | `use finlight_client::...` | `use finlight::...` (crate 이름은 그대로 `finlight-client`) |
 | `client.articles.fetch_articles(&GetArticlesParams {..})` | `client.articles().search(&SearchParams::new()...)`, `search_all(...)` |

@@ -5,7 +5,9 @@
 //! the server answers unknown values with a `ValidationFailed` error that lists the allowed ones.
 //! Only the shape is checked, before any request: `limit` 1 to 100, `languages` not empty,
 //! `min_relevance` 0 to 1, at most 3 `include` blocks, `q` at most 200 characters, `mic` at
-//! most 32, 1 to 10 company ids of at least 1.
+//! most 32, 1 to 10 company ids of at least 1. The three article channels (search, stream, raw
+//! stream) share one filter set; see [`ARTICLE_FILTER_KEYS`](crate::ARTICLE_FILTER_KEYS) and
+//! [`RAW_FILTER_KEYS`](crate::RAW_FILTER_KEYS).
 
 use std::time::SystemTime;
 
@@ -13,6 +15,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::error::{Error, Result};
+use crate::filters::{Channel, article_filters, check_keys, raw_filters};
 use crate::time::{format_date, format_utc_millis};
 use crate::version::PAYLOAD_VERSION;
 use crate::vocab::{
@@ -161,19 +164,20 @@ macro_rules! bool_setters {
     };
 }
 
-fn from_json_error(err: serde_json::Error, what: &str) -> Error {
-    let text = err.to_string();
-    if let Some(rest) = text.strip_prefix("unknown field `") {
-        let key = rest.split('`').next().unwrap_or_default();
-        return Error::validation(
-            format!(
-                "unknown {what} parameter \"{key}\"; the server would ignore it silently. \
-                 See https://docs.finlight.me for the v3 parameters."
-            ),
-            Some(key),
-        );
+/// Reads a JSON object with the wire keys. A key the request does not take is rejected with the
+/// text of the contract (`stream parameter "language": renamed to languages`).
+fn parse_json<T: serde::de::DeserializeOwned>(
+    json: &str,
+    channel: Channel,
+    what: &str,
+) -> Result<T> {
+    let value: Value = serde_json::from_str(json)
+        .map_err(|e| Error::validation(format!("invalid {what} parameters: {e}"), None))?;
+    if let Value::Object(object) = &value {
+        check_keys(channel, object)?;
     }
-    Error::validation(format!("invalid {what} parameters: {text}"), None)
+    serde_json::from_value(value)
+        .map_err(|e| Error::validation(format!("invalid {what} parameters: {e}"), None))
 }
 
 fn check_include(include: &Option<Vec<IncludeBlock>>) -> Result<Option<Vec<IncludeBlock>>> {
@@ -289,7 +293,7 @@ impl SearchParams {
     /// Reads parameters from a JSON object with the wire keys (`eventTypes`, `orderBy`, ...).
     /// An unknown key is rejected with `Error::Validation` naming it.
     pub fn from_json(json: &str) -> Result<Self> {
-        serde_json::from_str(json).map_err(|e| from_json_error(e, "search"))
+        parse_json(json, Channel::Search, "search")
     }
 
     string_setters! {
@@ -387,52 +391,13 @@ impl SearchParams {
     /// Checks the shape and builds the JSON body from the fixed key list.
     pub(crate) fn to_body(&self) -> Result<Map<String, Value>> {
         let mut m = Map::new();
-        put_str(&mut m, "query", &self.query);
-        put_list(&mut m, "sources", &self.sources);
-        put_list(&mut m, "optInSources", &self.opt_in_sources);
-        put_list(&mut m, "excludeSources", &self.exclude_sources);
-        put_list(&mut m, "sourceTypes", &self.source_types);
-        put_list(&mut m, "excludeSourceTypes", &self.exclude_source_types);
+        article_filters!(self).put(&mut m)?;
         if let Some(from) = &self.from {
             m.insert("from".into(), Value::String(from.to_wire("from")?));
         }
         if let Some(to) = &self.to {
             m.insert("to".into(), Value::String(to.to_wire("to")?));
         }
-        if let Some(languages) = &self.languages {
-            if languages.is_empty() {
-                return Err(Error::validation(
-                    "languages must not be empty; leave it out for the server default",
-                    Some("languages"),
-                ));
-            }
-        }
-        put_list(&mut m, "languages", &self.languages);
-        put_list(&mut m, "tickers", &self.tickers);
-        put_list(&mut m, "countries", &self.countries);
-        put_list(&mut m, "categories", &self.categories);
-        put_bool(&mut m, "hasContent", self.has_content);
-        put_list(&mut m, "roles", &self.roles);
-        if let Some(v) = self.min_relevance {
-            if !v.is_finite() || !(0.0..=1.0).contains(&v) {
-                return Err(Error::validation(
-                    "minRelevance must be between 0 and 1",
-                    Some("minRelevance"),
-                ));
-            }
-            let number = serde_json::Number::from_f64(v).ok_or_else(|| {
-                Error::validation("minRelevance must be a finite number", Some("minRelevance"))
-            })?;
-            m.insert("minRelevance".into(), Value::Number(number));
-        }
-        put_list(&mut m, "eventTypes", &self.event_types);
-        put_list(&mut m, "eventDirections", &self.event_directions);
-        if let Some(v) = &self.min_importance {
-            m.insert("minImportance".into(), Value::String(v.as_str().to_owned()));
-        }
-        put_list(&mut m, "sectors", &self.sectors);
-        put_list(&mut m, "companyCountries", &self.company_countries);
-        put_list(&mut m, "exchanges", &self.exchanges);
         if let Some(v) = &self.order_by {
             m.insert("orderBy".into(), Value::String(v.as_str().to_owned()));
         }
@@ -595,9 +560,23 @@ impl SearchAllOptions {
 
 /// Subscribe parameters of the enriched stream (`client.stream()`).
 ///
-/// Streams keep the subscription vocabulary: one `language`, no flat event or role filters
-/// (use `query`, e.g. `eventType:mna`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+/// The stream takes the same 19 filters as search (`languages`, `has_content`, `roles`,
+/// `min_relevance`, `event_types`, ...), plus `include`, `include_updates` and `client_nonce`.
+/// It has no `from`, `to`, `order_by`, `order`, `limit` or `cursor`.
+///
+/// ```
+/// use finlight::{IncludeBlock, StreamParams};
+/// let params = StreamParams::new()
+///     .query("ticker:NVDA")
+///     .languages(["en", "de"])
+///     .min_relevance(0.5)
+///     .include_updates(true)
+///     .include([IncludeBlock::COMPANIES]);
+/// ```
+///
+/// The stream filters `language` and `exclude_empty_content` of 0.2 are now `languages` and
+/// `has_content`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[non_exhaustive]
 pub struct StreamParams {
@@ -605,29 +584,53 @@ pub struct StreamParams {
     pub query: Option<String>,
     /// Only these source domains.
     pub sources: Option<Vec<String>>,
+    /// Non-default sources added. Applies to the initial push only.
+    pub opt_in_sources: Option<Vec<String>>,
     /// Source domains left out.
     pub exclude_sources: Option<Vec<String>>,
-    /// Non-default sources added.
-    pub opt_in_sources: Option<Vec<String>>,
-    /// One language (ISO 639-1); the server default is `en`.
-    pub language: Option<String>,
+    /// Only sources of these types. Articles of unclassified sources never match.
+    pub source_types: Option<Vec<SourceType>>,
+    /// Source types left out. Articles of unclassified sources are kept.
+    pub exclude_source_types: Option<Vec<SourceType>>,
+    /// ISO 639-1 codes; not empty. The server default is `["en"]`; several languages are
+    /// delivered live.
+    pub languages: Option<Vec<String>>,
     /// Tickers.
     pub tickers: Option<Vec<String>>,
     /// Story countries.
     pub countries: Option<Vec<String>>,
     /// Categories.
     pub categories: Option<Vec<String>>,
-    /// Only sources of these types. Articles of unclassified sources never match.
-    pub source_types: Option<Vec<SourceType>>,
-    /// Source types left out. Articles of unclassified sources are kept.
-    pub exclude_source_types: Option<Vec<SourceType>>,
-    /// Leave out articles without content.
-    pub exclude_empty_content: Option<bool>,
+    /// `true` keeps only articles with scraped content.
+    pub has_content: Option<bool>,
+    /// Company roles (same company as `tickers` and `min_relevance`).
+    pub roles: Option<Vec<CompanyRole>>,
+    /// Minimum relevance, 0 to 1.
+    pub min_relevance: Option<f64>,
+    /// GICS sectors.
+    pub sectors: Option<Vec<String>>,
+    /// Company domicile (ISO alpha-2).
+    pub company_countries: Option<Vec<String>>,
+    /// Primary-listing MICs.
+    pub exchanges: Option<Vec<String>>,
+    /// Event types (same event as `event_directions` and `min_importance`).
+    pub event_types: Option<Vec<EventType>>,
+    /// Event directions.
+    pub event_directions: Option<Vec<EventDirection>>,
+    /// Minimum event importance.
+    pub min_importance: Option<Importance>,
     /// Without it the server never sends `article.updated`.
     pub include_updates: Option<bool>,
     /// Extra blocks (at most 3).
     pub include: Option<Vec<IncludeBlock>>,
+    /// Sent on every connection of the stream, also after a reconnect. Not empty. Without it
+    /// the SDK makes one for every connection.
+    pub client_nonce: Option<String>,
 }
+
+// `min_relevance` is checked to be a finite number before anything is sent, so the NaN that
+// would break reflexivity never reaches a request. 0.2 had this impl; keep it.
+impl Eq for StreamParams {}
 
 impl StreamParams {
     /// Empty parameters.
@@ -635,31 +638,40 @@ impl StreamParams {
         Self::default()
     }
 
-    /// Reads parameters from a JSON object with the wire keys; unknown keys are rejected.
+    /// Reads parameters from a JSON object with the wire keys. A key the stream does not take
+    /// is rejected with `Error::Validation` naming it and giving the reason.
     pub fn from_json(json: &str) -> Result<Self> {
-        serde_json::from_str(json).map_err(|e| from_json_error(e, "stream"))
+        parse_json(json, Channel::Stream, "stream")
     }
 
     string_setters! {
         /// Query.
         query,
-        /// One language.
-        language,
+        /// Sent on every connection of the stream; not empty.
+        client_nonce,
     }
 
     list_setters! {
         /// Only these source domains.
         sources,
-        /// Source domains left out.
-        exclude_sources,
         /// Non-default sources added.
         opt_in_sources,
+        /// Source domains left out.
+        exclude_sources,
+        /// ISO 639-1 codes.
+        languages,
         /// Tickers.
         tickers,
         /// Story countries.
         countries,
         /// Categories.
         categories,
+        /// GICS sectors.
+        sectors,
+        /// Company domicile countries.
+        company_countries,
+        /// Primary-listing MICs.
+        exchanges,
     }
 
     vocab_list_setters! {
@@ -667,39 +679,63 @@ impl StreamParams {
         source_types: SourceType,
         /// Source types left out.
         exclude_source_types: SourceType,
+        /// Company roles.
+        roles: CompanyRole,
+        /// Event types.
+        event_types: EventType,
+        /// Event directions.
+        event_directions: EventDirection,
         /// Extra blocks.
         include: IncludeBlock,
     }
 
     bool_setters! {
-        /// Leave out articles without content.
-        exclude_empty_content,
+        /// Only articles with scraped content.
+        has_content,
         /// Also deliver `article.updated`.
         include_updates,
+    }
+
+    /// Minimum relevance, 0 to 1.
+    pub fn min_relevance(mut self, value: f64) -> Self {
+        self.min_relevance = Some(value);
+        self
+    }
+
+    /// Minimum event importance.
+    pub fn min_importance(mut self, value: impl Into<Importance>) -> Self {
+        self.min_importance = Some(value.into());
+        self
     }
 
     pub(crate) fn to_frame(&self) -> Result<Map<String, Value>> {
         let mut m = Map::new();
         m.insert("payloadVersion".into(), Value::from(PAYLOAD_VERSION));
         put_list(&mut m, "include", &check_include(&self.include)?);
-        put_str(&mut m, "query", &self.query);
-        put_list(&mut m, "sources", &self.sources);
-        put_list(&mut m, "excludeSources", &self.exclude_sources);
-        put_list(&mut m, "optInSources", &self.opt_in_sources);
-        put_str(&mut m, "language", &self.language);
-        put_list(&mut m, "tickers", &self.tickers);
-        put_list(&mut m, "countries", &self.countries);
-        put_list(&mut m, "categories", &self.categories);
-        put_list(&mut m, "sourceTypes", &self.source_types);
-        put_list(&mut m, "excludeSourceTypes", &self.exclude_source_types);
-        put_bool(&mut m, "excludeEmptyContent", self.exclude_empty_content);
+        article_filters!(self).put(&mut m)?;
         put_bool(&mut m, "includeUpdates", self.include_updates);
+        put_nonce(&mut m, &self.client_nonce)?;
         Ok(m)
     }
 }
 
-/// Subscribe parameters of the raw stream (`client.raw_stream()`). Raw has no `include`:
-/// it delivers the article skeleton only.
+/// Subscribe parameters of the raw stream (`client.raw_stream()`).
+///
+/// Raw is delivered before tagging, so it takes only the six filters that exist then (`query`,
+/// `sources`, `exclude_sources`, `source_types`, `exclude_source_types`, `languages`). It has
+/// no `include` and no enrichment filter: they are not methods of this type.
+///
+/// ```compile_fail
+/// use finlight::RawStreamParams;
+/// let _ = RawStreamParams::new().roles(["subject"]);
+/// ```
+///
+/// ```compile_fail
+/// use finlight::{IncludeBlock, RawStreamParams};
+/// let _ = RawStreamParams::new().include([IncludeBlock::CONTENT]);
+/// ```
+///
+/// The raw filter `language` of 0.2 is now `languages`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[non_exhaustive]
@@ -714,10 +750,14 @@ pub struct RawStreamParams {
     pub source_types: Option<Vec<SourceType>>,
     /// Source types left out. Articles of unclassified sources are kept.
     pub exclude_source_types: Option<Vec<SourceType>>,
-    /// One language.
-    pub language: Option<String>,
+    /// ISO 639-1 codes; not empty. The server default is `["en"]`; several languages are
+    /// delivered live.
+    pub languages: Option<Vec<String>>,
     /// Also deliver `article.updated`.
     pub include_updates: Option<bool>,
+    /// Sent on every connection of the stream, also after a reconnect. Not empty. Without it
+    /// the SDK makes one for every connection.
+    pub client_nonce: Option<String>,
 }
 
 impl RawStreamParams {
@@ -726,26 +766,18 @@ impl RawStreamParams {
         Self::default()
     }
 
-    /// Reads parameters from a JSON object with the wire keys; unknown keys (`include` too)
-    /// are rejected.
+    /// Reads parameters from a JSON object with the wire keys. A key raw does not take (`include`
+    /// and the enrichment filters among them) is rejected with `Error::Validation` naming it and
+    /// giving the reason.
     pub fn from_json(json: &str) -> Result<Self> {
-        serde_json::from_str(json).map_err(|e| {
-            let err = from_json_error(e, "raw stream");
-            match &err {
-                Error::Validation(v) if v.param() == Some("include") => Error::validation(
-                    "raw streams have no include: raw delivers the article skeleton only",
-                    Some("include"),
-                ),
-                _ => err,
-            }
-        })
+        parse_json(json, Channel::Raw, "raw stream")
     }
 
     string_setters! {
         /// Query.
         query,
-        /// One language.
-        language,
+        /// Sent on every connection of the stream; not empty.
+        client_nonce,
     }
 
     list_setters! {
@@ -753,6 +785,8 @@ impl RawStreamParams {
         sources,
         /// Source domains left out.
         exclude_sources,
+        /// ISO 639-1 codes.
+        languages,
     }
 
     vocab_list_setters! {
@@ -767,17 +801,26 @@ impl RawStreamParams {
         include_updates,
     }
 
-    pub(crate) fn to_frame(&self) -> Map<String, Value> {
+    pub(crate) fn to_frame(&self) -> Result<Map<String, Value>> {
         let mut m = Map::new();
         m.insert("payloadVersion".into(), Value::from(PAYLOAD_VERSION));
-        put_str(&mut m, "query", &self.query);
-        put_list(&mut m, "sources", &self.sources);
-        put_list(&mut m, "excludeSources", &self.exclude_sources);
-        put_list(&mut m, "sourceTypes", &self.source_types);
-        put_list(&mut m, "excludeSourceTypes", &self.exclude_source_types);
-        put_str(&mut m, "language", &self.language);
+        raw_filters!(self).put(&mut m)?;
         put_bool(&mut m, "includeUpdates", self.include_updates);
-        m
+        put_nonce(&mut m, &self.client_nonce)?;
+        Ok(m)
+    }
+}
+
+fn put_nonce(map: &mut Map<String, Value>, nonce: &Option<String>) -> Result<()> {
+    match nonce {
+        Some(n) if n.is_empty() => Err(Error::validation(
+            "clientNonce must not be empty",
+            Some("clientNonce"),
+        )),
+        other => {
+            put_str(map, "clientNonce", other);
+            Ok(())
+        }
     }
 }
 

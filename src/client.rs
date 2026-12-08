@@ -4,6 +4,7 @@ use std::sync::Arc;
 use crate::articles::Articles;
 use crate::companies::Companies;
 use crate::config::Config;
+use crate::dedupe::DEDUPE_CACHE_SIZE;
 use crate::error::Result;
 use crate::http::Transport;
 use crate::params::{RawStreamParams, StreamParams};
@@ -26,6 +27,13 @@ impl Client {
     /// Builds a client. Fails with `Error::Validation` for an empty API key or a bad URL.
     pub fn new(config: Config) -> Result<Self> {
         config.validate()?;
+        if config.dedupe_cache_size > DEDUPE_CACHE_SIZE {
+            tracing::warn!(
+                target: "finlight",
+                "dedupe_cache_size {} is above the maximum; using {DEDUPE_CACHE_SIZE}",
+                config.dedupe_cache_size
+            );
+        }
         let config = Arc::new(config);
         Ok(Client {
             inner: Arc::new(Inner {
@@ -67,12 +75,8 @@ impl Client {
         params: RawStreamParams,
         options: StreamOptions,
     ) -> Result<FinlightStream> {
-        Ok(start(
-            self.inner.config.clone(),
-            true,
-            params.to_frame(),
-            options,
-        ))
+        let frame = params.to_frame()?;
+        Ok(start(self.inner.config.clone(), true, frame, options))
     }
 }
 

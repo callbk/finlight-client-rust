@@ -1,6 +1,6 @@
 # Conformance case map
 
-Every case of the finlight API v3 contract kit 3.0.0-rc.6 (`conformance/conformance.md`) and the test that runs it.
+Every case of the finlight API v3 contract kit 3.1.0-rc.2 (`conformance/conformance.md`) and the test that runs it.
 Each case is its own test in `cargo test --test conformance`, named `<case id> <title>`;
 run one with `cargo test --test conformance -- S-18`. The test `kit: every case has a test and a CONFORMANCE.md row`
 fails when a kit case has no test or no row here, and `kit: conformance/ matches its MANIFEST` fails when the copy
@@ -122,3 +122,8 @@ the local rejection of the bad input is checked in the same test.
 | S-27 | connection.preempted, reason quota_exceeded, with quotaReconnect turned off | `sessions.rs` `simple("preempted-quota-exceeded-no-reconnect.json")` |
 | S-28 | Dial refused: WebSocket quota exhausted, with quotaReconnect turned off | `sessions.rs` `simple("dial-quota-exceeded-no-reconnect.json")` |
 | S-29 | VALIDATION_FAILED for an unknown sourceTypes value | `sessions.rs` `s29` |
+| S-30 | VALIDATION_FAILED for the v2 name language | `sessions.rs` `rejected_key("validation-failed-renamed-field.json", "language", ..)` |
+| S-31 | VALIDATION_FAILED for a REST-only key on a stream | `sessions.rs` `rejected_key("validation-failed-unknown-field.json", "limit", ..)` |
+| S-32 | VALIDATION_FAILED for a query that does not parse | `sessions.rs` `s32` |
+| S-33 | Rotation: the replayed initial push carries the eventId of the live article.created | `sessions.rs` `simple("rotation-replay-dropped.json")` |
+| S-34 | Two article.updated frames with identical data and different occurredAt | `sessions.rs` `simple("updates-same-payload.json")` |

@@ -1,7 +1,5 @@
 //! V-01, D-01 .. D-11, F-01 .. F-03 (REST and webhook parts) through the public API.
 
-use std::time::UNIX_EPOCH;
-
 use finlight::{
     Article, Client, CompanyRole, Config, ConnectionErrorCode, EventDirection, EventType, Field,
     GetArticleOptions, Importance, IncludeBlock, OrderBy, PAYLOAD_VERSION, PreemptReason,
@@ -311,8 +309,7 @@ fn decode_case(file: &'static str) -> impl FnOnce() {
                 }
             }
             "D-07" => {
-                assert_eq!(a.published_at.as_deref(), Some("1970-01-01T00:00:00.000Z"));
-                assert_eq!(a.published_at_time(), Some(UNIX_EPOCH));
+                assert!(a.published_at.is_none() && a.published_at_time().is_none());
                 assert!(a.summary.is_none() && a.first_seen_at.is_none() && a.sentiment.is_null());
                 assert!(a.content.is_null());
                 let c = &a.companies.as_ref().unwrap()[0];

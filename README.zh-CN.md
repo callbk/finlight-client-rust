@@ -12,12 +12,13 @@
 
 | SDK version | API version | Status |
 |---|---|---|
-| 0.2.x | v3（`/v3`、WebSocket `payloadVersion` 3、Webhook v3） | 当前 |
+| 0.3.x | v3（`/v3`、WebSocket `payloadVersion` 3、Webhook v3） | 当前 |
+| 0.2.x | v3 | 上一版本（0.3 中流过滤条件 `language` 和 `exclude_empty_content` 已改名） |
 | 0.1.x | v2 | 不再发布 |
 
-SDK 版本与 API 版本相互独立：新的 API 字段和枚举值通过 0.2.x 补丁版本提供。支持 API v3 的 SDK：TypeScript 4.x、Python 3.x、PHP 2.x、Go `/v2`、.NET 2.x、Java 1.x、Ruby 1.x、Rust 0.2。
+SDK 版本与 API 版本相互独立：新的 API 字段和枚举值通过 0.3.x 补丁版本提供。支持 API v3 的 SDK：TypeScript 4.x、Python 3.x、PHP 2.x、Go `/v2`、.NET 2.x、Java 1.x、Ruby 1.x、Rust 0.3。
 
-Cargo 不会把 `"0.1"` 升级到 0.2。`"*"` 这样的通配符会，所以请固定次版本号。
+Cargo 不会把 `"0.1"` 升级到 0.2，也不会把 `"0.2"` 升级到 0.3。`"*"` 这样的通配符会，所以请固定次版本号。
 
 ## 环境要求
 
@@ -29,7 +30,7 @@ Cargo 不会把 `"0.1"` 升级到 0.2。`"*"` 这样的通配符会，所以请�
 ## 安装
 
 ```bash
-cargo add finlight-client@0.2 tokio --features tokio/full
+cargo add finlight-client@0.3 tokio --features tokio/full
 cargo add futures-util   # for StreamExt on streams
 ```
 
@@ -183,7 +184,7 @@ async fn main() -> Result<(), Error> {
     let client = Client::new(Config::new("your-api-key"))?;
     let params = StreamParams::new()
         .query("ticker:NVDA")
-        .language("en")
+        .languages(["en"])
         .include_updates(true)
         .include([IncludeBlock::COMPANIES, IncludeBlock::EVENTS]);
     let options = StreamOptions::new()
@@ -216,7 +217,9 @@ async fn main() -> Result<(), Error> {
 - 丢弃流或调用 `stream.close().await` 会以 1000 关闭套接字并停止所有后台工作。
 - 密钥被拒、套餐不含 WebSocket、订阅无效、关闭码 1008 以及 `connection_limit` 抢占（`Error::Preempted`）时，流以 `Err` 结束。其他问题交给 `on_error`，流继续运行。钩子中的 panic 会被捕获并记录。
 - **WebSocket 配额用尽。** 当本周期配额用尽（拨号被拒或 `quota_exceeded` 抢占）时，流不会结束，而是每小时重试一次，直到配额允许。每次等待都会记录警告并通知 `on_quota_wait`。把 `Config::quota_reconnect` 设为 `false` 则以错误结束；`quota_reconnect_interval` 可修改间隔。REST 调用从不等待：月度 429 会立即失败。
-- `raw_stream` 没有 `include`，也没有增强过滤条件，但支持 `source_types` 和 `exclude_source_types`。
+- **过滤条件。** `stream()` 与搜索一样支持 19 个过滤条件（`languages`、`has_content`、`roles`、`min_relevance`、`event_types` 等），另有 `include`、`include_updates` 和 `client_nonce`。`raw_stream()` 支持 `RAW_FILTER_KEYS` 中的 6 个过滤条件以及 `include_updates`、`client_nonce`。列表见 `finlight::ARTICLE_FILTER_KEYS` 和 `finlight::RAW_FILTER_KEYS`。`from_json` 会带原因拒绝其他键，例如 `stream parameter "limit": not available on a stream`。设置 `client_nonce` 后，该值会在流的每个连接上发送；不设置则由 SDK 为每个连接生成一个。
+- **重复。** 每个文章帧都带有 `event_id`，每个条目提供 `event_id`、`occurred_at`、`payload_version` 和 `changed_fields`（帧中没有时为 `None`）。SDK 会丢弃已经投递过 `event_id` 的帧：每个流一个缓存，重连和轮换后保留，不在流之间共享，记住最近 `DEDUPE_CACHE_SIZE`（10000）个 ID。没有 `event_id` 的帧会照常投递。
+- `raw_stream` 没有 `include`，也没有增强过滤条件；它的过滤条件就是 `RAW_FILTER_KEYS` 中的 6 个。
 
 ## Webhook
 
@@ -332,7 +335,7 @@ finlight::Error                       kind()
 | `long_backoff` | 60 秒 | “连接过多”和 429 拨号被拒后的等待时间。 |
 | `quota_reconnect` / `quota_reconnect_interval` | `true` / 1 小时 | 仅限流：WebSocket 配额用尽时每小时重试（`false` 则结束流）。REST 从不等待新配额。 |
 | `search_failed_threshold` | 5 | 连续出现这么多次 `SEARCH_FAILED` 后通知 `on_error`。 |
-| `dedupe_cache_size` | 1000 | 每个流的去重过滤器条数。 |
+| `dedupe_cache_size` | 10000（上限） | 每个流的去重过滤器记住的事件 ID 数量（最旧的先忘记）。更大的值会被截为 10000 并记录警告，`0` 关闭过滤器。 |
 | `max_message_bytes` | 32 MiB（最少 16 MiB） | 接收的流消息上限。 |
 | `connect_timeout` | 30 秒 | WebSocket 拨号和握手超时。 |
 | `http_client` | - | 用于 REST 的自定义 `reqwest::Client`（例如代理）。此时使用它自己的超时，不使用 `timeout`；请关闭它自己的重试。SDK 不会关闭它。 |
@@ -354,7 +357,7 @@ SDK 通过 `tracing` 以目标 `finlight` 记录日志。没有订阅者时不�
 
 ## 从 0.1 迁移
 
-完整指南见 [docs.finlight.me](https://docs.finlight.me)。主要变化：
+完整指南见 [docs.finlight.me](https://docs.finlight.me)。从 0.2 到 0.3 只有两个流过滤条件改名：`stream()` 和 `raw_stream()` 的 `language` 变为 `languages`（列表），`stream()` 的 `exclude_empty_content` 变为 `has_content`。服务器不再接受旧名称，因此带旧名称的 `from_json` 会在连接前以 `Error::Validation` 失败。其余都是新增。从 0.1 迁移的主要变化：
 
 | 0.1（API v2） | 0.2（API v3） |
 |---|---|
