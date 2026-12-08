@@ -633,32 +633,82 @@ pub struct StreamParams {
 // (A NaN is refused before anything is sent.)
 impl PartialEq for StreamParams {
     fn eq(&self, other: &Self) -> bool {
-        let relevance = match (self.min_relevance, other.min_relevance) {
+        // Both sides are destructured with every field and no `..`: a field added to this
+        // struct later does not compile until it is compared here.
+        let Self {
+            query: a_query,
+            sources: a_sources,
+            opt_in_sources: a_opt_in_sources,
+            exclude_sources: a_exclude_sources,
+            source_types: a_source_types,
+            exclude_source_types: a_exclude_source_types,
+            languages: a_languages,
+            tickers: a_tickers,
+            countries: a_countries,
+            categories: a_categories,
+            has_content: a_has_content,
+            roles: a_roles,
+            min_relevance: a_min_relevance,
+            sectors: a_sectors,
+            company_countries: a_company_countries,
+            exchanges: a_exchanges,
+            event_types: a_event_types,
+            event_directions: a_event_directions,
+            min_importance: a_min_importance,
+            include_updates: a_include_updates,
+            include: a_include,
+            client_nonce: a_client_nonce,
+        } = self;
+        let Self {
+            query: b_query,
+            sources: b_sources,
+            opt_in_sources: b_opt_in_sources,
+            exclude_sources: b_exclude_sources,
+            source_types: b_source_types,
+            exclude_source_types: b_exclude_source_types,
+            languages: b_languages,
+            tickers: b_tickers,
+            countries: b_countries,
+            categories: b_categories,
+            has_content: b_has_content,
+            roles: b_roles,
+            min_relevance: b_min_relevance,
+            sectors: b_sectors,
+            company_countries: b_company_countries,
+            exchanges: b_exchanges,
+            event_types: b_event_types,
+            event_directions: b_event_directions,
+            min_importance: b_min_importance,
+            include_updates: b_include_updates,
+            include: b_include,
+            client_nonce: b_client_nonce,
+        } = other;
+        let relevance = match (a_min_relevance, b_min_relevance) {
             (Some(a), Some(b)) => a == b || (a.is_nan() && b.is_nan()),
             (a, b) => a.is_none() && b.is_none(),
         };
         relevance
-            && self.query == other.query
-            && self.sources == other.sources
-            && self.opt_in_sources == other.opt_in_sources
-            && self.exclude_sources == other.exclude_sources
-            && self.source_types == other.source_types
-            && self.exclude_source_types == other.exclude_source_types
-            && self.languages == other.languages
-            && self.tickers == other.tickers
-            && self.countries == other.countries
-            && self.categories == other.categories
-            && self.has_content == other.has_content
-            && self.roles == other.roles
-            && self.sectors == other.sectors
-            && self.company_countries == other.company_countries
-            && self.exchanges == other.exchanges
-            && self.event_types == other.event_types
-            && self.event_directions == other.event_directions
-            && self.min_importance == other.min_importance
-            && self.include_updates == other.include_updates
-            && self.include == other.include
-            && self.client_nonce == other.client_nonce
+            && a_query == b_query
+            && a_sources == b_sources
+            && a_opt_in_sources == b_opt_in_sources
+            && a_exclude_sources == b_exclude_sources
+            && a_source_types == b_source_types
+            && a_exclude_source_types == b_exclude_source_types
+            && a_languages == b_languages
+            && a_tickers == b_tickers
+            && a_countries == b_countries
+            && a_categories == b_categories
+            && a_has_content == b_has_content
+            && a_roles == b_roles
+            && a_sectors == b_sectors
+            && a_company_countries == b_company_countries
+            && a_exchanges == b_exchanges
+            && a_event_types == b_event_types
+            && a_event_directions == b_event_directions
+            && a_min_importance == b_min_importance
+            && a_include_updates == b_include_updates
+            && a_include == b_include
+            && a_client_nonce == b_client_nonce
     }
 }
 
