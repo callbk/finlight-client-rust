@@ -2,7 +2,7 @@
 
 *English | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md)*
 
-> **Breaking release.** 0.2 speaks finlight API v3 only (REST `/v3`, WebSocket `payloadVersion` 3, v3 webhooks) and does not run 0.1 code. Read [Migrating from 0.1](#migrating-from-01) and the [changelog](CHANGELOG.md) first. To stay on API v2, keep `finlight-client = "0.1"`.
+> **Breaking release.** 0.3 renames the stream filters `language` and `exclude_empty_content` (`languages`, `has_content`); 0.2 and 0.3 speak finlight API v3 only (REST `/v3`, WebSocket `payloadVersion` 3, v3 webhooks) and do not run 0.1 code. Read [Migrating from 0.1](#migrating-from-01) and the [changelog](CHANGELOG.md) first. To stay on API v2, keep `finlight-client = "0.1"`.
 
 Async client for [finlight.me](https://finlight.me): search financial news, look up articles, companies and sources, follow live articles over WebSocket, and verify webhooks. The crate is `finlight-client`; the library is imported as `finlight`.
 

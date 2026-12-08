@@ -2,7 +2,7 @@
 
 *[English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | 한국어*
 
-> **Breaking release.** 0.2는 finlight API v3만 지원하며(REST `/v3`, WebSocket `payloadVersion` 3, v3 웹훅) 0.1 코드는 동작하지 않습니다. 먼저 [0.1에서 마이그레이션](#01에서-마이그레이션)과 [변경 기록](CHANGELOG.md)을 읽어 주세요. API v2를 계속 쓰려면 `finlight-client = "0.1"`을 유지하세요.
+> **Breaking release.** 0.3에서 스트림 필터 `language`와 `exclude_empty_content`의 이름이 바뀌었습니다(`languages`, `has_content`). 0.2와 0.3은 finlight API v3만 지원하며(REST `/v3`, WebSocket `payloadVersion` 3, v3 웹훅) 0.1 코드는 동작하지 않습니다. 먼저 [0.1에서 마이그레이션](#01에서-마이그레이션)과 [변경 기록](CHANGELOG.md)을 읽어 주세요. API v2를 계속 쓰려면 `finlight-client = "0.1"`을 유지하세요.
 
 *이 문서는 영어 README를 번역한 것이며 영어판에 맞춰 계속 갱신됩니다. 내용이 다르면 영어판이 우선합니다.*
 

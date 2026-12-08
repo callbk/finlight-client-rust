@@ -2,7 +2,7 @@
 
 *[English](README.md) | [简体中文](README.zh-CN.md) | 日本語 | [한국어](README.ko.md)*
 
-> **Breaking release.** 0.2 は finlight API v3 のみに対応し（REST `/v3`、WebSocket `payloadVersion` 3、v3 Webhook）、0.1 のコードは動きません。まず [0.1 からの移行](#01-からの移行)と[変更履歴](CHANGELOG.md)をお読みください。API v2 を使い続ける場合は `finlight-client = "0.1"` のままにしてください。
+> **Breaking release.** 0.3 ではストリームのフィルター `language` と `exclude_empty_content` を改名しました（`languages`、`has_content`）。0.2 と 0.3 は finlight API v3 のみに対応し（REST `/v3`、WebSocket `payloadVersion` 3、v3 Webhook）、0.1 のコードは動きません。まず [0.1 からの移行](#01-からの移行)と[変更履歴](CHANGELOG.md)をお読みください。API v2 を使い続ける場合は `finlight-client = "0.1"` のままにしてください。
 
 *この文書は英語版 README の翻訳で、英語版に合わせて順次更新されます。内容が異なる場合は英語版が優先されます。*
 

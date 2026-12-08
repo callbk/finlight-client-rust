@@ -228,7 +228,7 @@ fn key_cases() -> Vec<(&'static str, String, String)> {
             method,
             "excludeEmptyContent",
             "true",
-            "renamed to has_content",
+            "renamed to hasContent",
         );
         add(method, "source", "\"a.example\"", "renamed to sources");
         add(method, "eventType", "[\"mna\"]", "unknown field");
@@ -834,4 +834,18 @@ fn the_released_trait_impls_stay() {
     is_send_sync::<Client>();
     is_send_sync::<StreamParams>();
     is_send::<FinlightStream>();
+}
+
+#[test]
+fn stream_params_with_nan_equal_themselves_and_their_clone() {
+    let p = StreamParams::new().query("q").min_relevance(f64::NAN);
+    assert_eq!(p, p);
+    assert_eq!(p, p.clone());
+    assert_ne!(p, StreamParams::new().query("q").min_relevance(0.5));
+    assert_ne!(p, StreamParams::new().query("q"));
+    assert_ne!(p.clone().query("other"), p);
+    assert_eq!(
+        StreamParams::new().min_relevance(0.5),
+        StreamParams::new().min_relevance(0.5)
+    );
 }

@@ -576,7 +576,7 @@ impl SearchAllOptions {
 ///
 /// The stream filters `language` and `exclude_empty_content` of 0.2 are now `languages` and
 /// `has_content`.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[non_exhaustive]
 pub struct StreamParams {
@@ -628,8 +628,40 @@ pub struct StreamParams {
     pub client_nonce: Option<String>,
 }
 
-// `min_relevance` is checked to be a finite number before anything is sent, so the NaN that
-// would break reflexivity never reaches a request. 0.2 had this impl; keep it.
+// Hand-written because `min_relevance` is an `f64`: two NaN values compare equal here, which
+// makes `==` reflexive and so lets `Eq` hold. Every other field compares as the derive did.
+// (A NaN is refused before anything is sent.)
+impl PartialEq for StreamParams {
+    fn eq(&self, other: &Self) -> bool {
+        let relevance = match (self.min_relevance, other.min_relevance) {
+            (Some(a), Some(b)) => a == b || (a.is_nan() && b.is_nan()),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        relevance
+            && self.query == other.query
+            && self.sources == other.sources
+            && self.opt_in_sources == other.opt_in_sources
+            && self.exclude_sources == other.exclude_sources
+            && self.source_types == other.source_types
+            && self.exclude_source_types == other.exclude_source_types
+            && self.languages == other.languages
+            && self.tickers == other.tickers
+            && self.countries == other.countries
+            && self.categories == other.categories
+            && self.has_content == other.has_content
+            && self.roles == other.roles
+            && self.sectors == other.sectors
+            && self.company_countries == other.company_countries
+            && self.exchanges == other.exchanges
+            && self.event_types == other.event_types
+            && self.event_directions == other.event_directions
+            && self.min_importance == other.min_importance
+            && self.include_updates == other.include_updates
+            && self.include == other.include
+            && self.client_nonce == other.client_nonce
+    }
+}
+
 impl Eq for StreamParams {}
 
 impl StreamParams {

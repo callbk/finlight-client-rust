@@ -2,7 +2,7 @@
 
 *[English](README.md) | 简体中文 | [日本語](README.ja.md) | [한국어](README.ko.md)*
 
-> **Breaking release.** 0.2 只支持 finlight API v3（REST `/v3`、WebSocket `payloadVersion` 3、v3 Webhook），不能运行 0.1 代码。请先阅读[从 0.1 迁移](#从-01-迁移)和[更新日志](CHANGELOG.md)。如需继续使用 API v2，请保留 `finlight-client = "0.1"`。
+> **Breaking release.** 0.3 重命名了流过滤条件 `language` 和 `exclude_empty_content`（`languages`、`has_content`）。0.2 和 0.3 只支持 finlight API v3（REST `/v3`、WebSocket `payloadVersion` 3、v3 Webhook），不能运行 0.1 代码。请先阅读[从 0.1 迁移](#从-01-迁移)和[更新日志](CHANGELOG.md)。如需继续使用 API v2，请保留 `finlight-client = "0.1"`。
 
 *本文译自英文 README，会随英文版后续更新。如有出入，以英文版为准。*
 

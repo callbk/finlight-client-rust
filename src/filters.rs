@@ -88,7 +88,9 @@ impl Channel {
 }
 
 /// The issue text of the contract for a key the request does not take, with its place in the
-/// order of the checks (the first row of contract 3.2 wins).
+/// order of the checks. The order is the table of the contract texts: `include` on raw, the
+/// renames, the v2 switches, the REST-only keys, `payloadVersion`, the filters raw lacks, then
+/// any other key. `from_json` takes wire keys, so the hints name wire keys.
 fn key_issue(channel: Channel, key: &str, value: &Value) -> Option<(u8, String)> {
     let stream = channel != Channel::Search;
     if channel == Channel::Raw && key == "include" {
@@ -108,7 +110,7 @@ fn key_issue(channel: Channel, key: &str, value: &Value) -> Option<(u8, String)>
     }
     let issue = match key {
         "language" => (1, "renamed to languages"),
-        "excludeEmptyContent" => (2, "renamed to has_content"),
+        "excludeEmptyContent" => (2, "renamed to hasContent"),
         "source" => (3, "renamed to sources"),
         k if V2_SWITCHES.contains(&k) => (
             4,
