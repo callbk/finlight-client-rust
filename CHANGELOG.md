@@ -19,12 +19,14 @@ Built and tested against the finlight API v3 contract kit 3.1.0-rc.2.
 - Frame metadata on `StreamEvent`: `event_id`, `occurred_at`, `payload_version` and `changed_fields` (each `None` when the frame has none). Existing fields do not change.
 - `DEDUPE_CACHE_SIZE` (10000), the most event ids a stream remembers.
 - `from_json` of the three parameter types rejects a key the request does not take with the issue text of the contract, for example `stream parameter "limit": not available on a stream`, `raw_stream parameter "roles": not available on raw: raw is delivered before tagging`, `search parameter "extended": use include with payloadVersion 3`. The error's `param()` is the key. Before, the text was free-form.
+- A `payloadVersion` key in `StreamParams::from_json` or `RawStreamParams::from_json` is refused with the issue `set by the SDK; leave it out` (the SDK sends `payloadVersion` 3 itself).
 
 ### Changed
 
 - Duplicates are dropped by `event_id` (contract 3.3), one cache per stream. It survives reconnects and rotations and is never shared between streams. A frame without `event_id` is delivered without dedupe. Before, the key was the event name, the article id and a hash of the data.
 - `Config::dedupe_cache_size` defaults to 10000 (was 1000). A larger value is cut to 10000 and `Client::new` logs one warning. `0` still turns dedupe off.
 - `languages` of a stream must not be empty and `min_relevance` must be between 0 and 1, checked before the dial as on search.
+- `RawStreamParams::from_json` reads `"include": null` as not set, like every JSON null; any other `include` on a raw stream is still refused.
 - The `issue` of a stream `VALIDATION_FAILED` entry in `ApiError::errors()` is the server's `issue`; several issues of one field are joined with `, `.
 - `StreamParams` keeps `Eq` although it now has an `f64` field (`min_relevance`): `PartialEq` is written by hand and treats two NaN values as equal, all other fields compare as before. A NaN is refused before anything is sent.
 - `Article::published_at` is `None` for articles that had epoch 0 as publish date (the server no longer sends it; the SDK delivers what it gets).

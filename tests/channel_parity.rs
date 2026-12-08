@@ -332,6 +332,17 @@ fn with_several_bad_keys_the_first_row_of_the_table_wins() {
     );
 }
 
+#[test]
+fn a_null_include_on_raw_means_not_set() {
+    let p = RawStreamParams::from_json(r#"{"query":"q","include":null}"#).unwrap();
+    assert_eq!(p, RawStreamParams::new().query("q"));
+    let err = RawStreamParams::from_json(r#"{"include":[]}"#).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "raw_stream parameter \"include\": raw delivers the skeleton only"
+    );
+}
+
 // ---- shape checks on streams, as on search -----------------------------------------------------
 
 #[test]

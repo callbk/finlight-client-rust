@@ -87,11 +87,26 @@ impl Channel {
     }
 }
 
-/// The issue text of the contract for a key the request does not take, with its place in the
-/// order of the checks. The order is the table of the contract texts: `include` on raw, the
-/// renames, the v2 switches, the REST-only keys, `payloadVersion`, the filters raw lacks, then
-/// any other key. `from_json` takes wire keys, so the hints name wire keys.
-fn key_issue(channel: Channel, key: &str, value: &Value) -> Option<(u8, String)> {
+/// The rows of the table of the contract texts, in the order of the checks: when several keys
+/// fail, the one with the earliest row is reported.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Row {
+    RawInclude,
+    RenamedLanguage,
+    RenamedExcludeEmptyContent,
+    RenamedSource,
+    V2Switch,
+    RestOnly,
+    PayloadVersion,
+    NotOnRaw,
+    Unknown,
+}
+
+/// The issue text of the contract for a key the request does not take, with its row in the
+/// table of the contract texts: `include` on raw, the renames, the v2 switches, the REST-only
+/// keys, `payloadVersion`, the filters raw lacks, then any other key. `from_json` takes wire
+/// keys, so the hints name wire keys.
+fn key_issue(channel: Channel, key: &str, value: &Value) -> Option<(Row, String)> {
     let stream = channel != Channel::Search;
     if channel == Channel::Raw && key == "include" {
         let values: Vec<&str> = value
@@ -103,29 +118,30 @@ fn key_issue(channel: Channel, key: &str, value: &Value) -> Option<(u8, String)>
         } else {
             format!("raw delivers the skeleton only: {}", values.join(", "))
         };
-        return Some((0, issue));
+        return Some((Row::RawInclude, issue));
     }
     if channel.takes(key) {
         return None;
     }
     let issue = match key {
-        "language" => (1, "renamed to languages"),
-        "excludeEmptyContent" => (2, "renamed to hasContent"),
-        "source" => (3, "renamed to sources"),
+        "language" => (Row::RenamedLanguage, "renamed to languages"),
+        "excludeEmptyContent" => (Row::RenamedExcludeEmptyContent, "renamed to hasContent"),
+        "source" => (Row::RenamedSource, "renamed to sources"),
         k if V2_SWITCHES.contains(&k) => (
-            4,
+            Row::V2Switch,
             if channel == Channel::Raw {
                 "unknown field"
             } else {
                 "use include with payloadVersion 3"
             },
         ),
-        k if REST_ONLY.contains(&k) => (5, "not available on a stream"),
-        "payloadVersion" if stream => (6, "set by the SDK; leave it out"),
-        k if channel == Channel::Raw && ARTICLE_FILTER_KEYS.contains(&k) => {
-            (7, "not available on raw: raw is delivered before tagging")
-        }
-        _ => (9, "unknown field"),
+        k if REST_ONLY.contains(&k) => (Row::RestOnly, "not available on a stream"),
+        "payloadVersion" if stream => (Row::PayloadVersion, "set by the SDK; leave it out"),
+        k if channel == Channel::Raw && ARTICLE_FILTER_KEYS.contains(&k) => (
+            Row::NotOnRaw,
+            "not available on raw: raw is delivered before tagging",
+        ),
+        _ => (Row::Unknown, "unknown field"),
     };
     Some((issue.0, issue.1.to_owned()))
 }

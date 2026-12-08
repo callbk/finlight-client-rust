@@ -171,9 +171,13 @@ fn parse_json<T: serde::de::DeserializeOwned>(
     channel: Channel,
     what: &str,
 ) -> Result<T> {
-    let value: Value = serde_json::from_str(json)
+    let mut value: Value = serde_json::from_str(json)
         .map_err(|e| Error::validation(format!("invalid {what} parameters: {e}"), None))?;
-    if let Value::Object(object) = &value {
+    if let Value::Object(object) = &mut value {
+        // A null include on raw means not set, like every null; any other include is refused.
+        if channel == Channel::Raw && object.get("include") == Some(&Value::Null) {
+            object.remove("include");
+        }
         check_keys(channel, object)?;
     }
     serde_json::from_value(value)
